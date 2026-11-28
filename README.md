@@ -47,7 +47,7 @@ and owner-threshold controls (see [PROTOTYPE-2.md](PROTOTYPE-2.md)). Prototype I
 acts on the MS10 test sessions: small-sample guards and denominators in every view,
 colour keys, shareable URL state (`?g=&p=&t=&f=&b=`), named games in the explorer,
 a threshold-sensitivity panel and worked-example presets. Run
-`node --test tests/analysis.test.js` to check the statistical edge cases and
+`npm test` to check the statistical edge cases and
 published data counts.
 
 The site is a SvelteKit app (Svelte 5, Vite, D3) built as a fully static site with
@@ -66,8 +66,9 @@ npm run build
 npm run preview
 ```
 
-The build lands in `build/`. Pushing to `main` runs the GitHub Actions workflow, which
-builds the site and publishes `build/` to GitHub Pages.
+The build lands in `build/`. GitHub Actions runs the tests and builds the site for
+pull requests targeting `main` and pushes to `main`. A successful push to `main`
+publishes `build/` to GitHub Pages.
 
 ## Definitions used throughout
 

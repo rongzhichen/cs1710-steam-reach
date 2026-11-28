@@ -48,10 +48,18 @@
       return { label: `${y}${few ? ' · too few peers' : ''}`, ...s, color: few ? 'var(--miss)' : 'var(--hit)', muted: few };
     });
   });
-  const languageRows = $derived(LANGUAGE_GROUPS.flatMap(group => [
-    { label: `${group.label} · store`, ...reachStats(($dataset?.G ?? []).filter(group.test), $threshold), color: 'var(--dot)' },
-    { label: `${group.label} · peers`, ...reachStats(peers.filter(group.test), $threshold) }
+  const languageStats = $derived(LANGUAGE_GROUPS.map(group => ({
+    label: group.label,
+    store: reachStats(($dataset?.G ?? []).filter(group.test), $threshold),
+    peers: reachStats(peers.filter(group.test), $threshold)
+  })));
+  const languageRows = $derived(languageStats.flatMap(({ label, store, peers }) => [
+    { label: `${label} · store`, ...store, color: 'var(--dot)' },
+    { label: `${label} · peers`, ...peers }
   ]));
+  const oneLanguage = $derived(languageStats.find(group => group.label === '1 language'));
+  const manyLanguages = $derived(languageStats.find(group => group.label === '10+ languages'));
+  const languageRate = rate => rate === null ? 'No data' : percent(rate);
   const examples = $derived(ladder.pool.filter(g => g.lo >= $threshold && g.name).sort((a, b) => b.lo - a.lo || b.rev - a.rev).slice(0, 6));
   function reset() { $peerGenre = null; $peerBand = null; $ladderFlags = { lang: false, plat: false, ea: false }; }
   function presetRpg() { const i = $dataset.GEN.indexOf('RPG'); $peerGenre = i; $peerBand = 3; $ladderFlags = { lang: true, plat: false, ea: false }; $threshold = 100000; }
@@ -108,7 +116,14 @@
   <div class="panel lab-panel" id="localization">
     <p class="eyebrow">Check the context · language support</p>
     <h2>Does the language pattern hold among your peers?</h2>
-    <p>Grey bars show the store; orange bars show <strong>{peerLabel}</strong> within the same language group. Counts keep tiny groups visible rather than hiding them behind a percentage. Of the patterns we checked, this one held up best inside a peer group: across the store the rate rises from about 5% at one language to about 21% at ten or more, and inside RPG $10–20 peers from about 6% to about 31%.</p>
+    <p>Grey bars show all eligible Steam games. Orange bars show <strong>{peerLabel}</strong> within each language group.</p>
+    <p aria-live="polite">
+      At <strong>{fmt($threshold)}+ owners</strong>, the store-wide reach rates for games with 1 language and 10+ languages are
+      <strong>{languageRate(oneLanguage.store.rate)}</strong> and <strong>{languageRate(manyLanguages.store.rate)}</strong>, respectively.
+      {#if $peerGenre !== null || $peerBand !== null}
+        For the selected peers, those rates are <strong>{languageRate(oneLanguage.peers.rate)}</strong> and <strong>{languageRate(manyLanguages.peers.rate)}</strong>.
+      {/if}
+    </p>
     <RateChart rows={languageRows} title="Language support: store versus selected peers" yLabel="Language group · population" {xLabel} {fit}
       legend={[{ label: 'all eligible games (store)', color: 'var(--dot)' }, { label: 'selected peers', color: 'var(--sel)' }]} />
     <p class="note">A higher reach rate does not show that adding translations caused success. Budget, genre and game age can differ across groups; language support may have changed after launch. Zero or unreported language counts are shown separately.</p>

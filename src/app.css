@@ -51,6 +51,17 @@ a{color:var(--hit)}
 /* Drill-down view */
 .bubble,.shelf,.gbar{cursor:pointer}
 .bubble:focus-visible circle,.gbar:focus-visible rect.hit{stroke:var(--sel);stroke-width:3}
+.bubble:focus-visible .bubble-target,.bubble:hover .bubble-target{fill:var(--sel-soft);fill-opacity:.35;stroke:var(--sel);stroke-width:1}
+.panel .metric-axis text,.panel .nn,.panel .shelf-zero,.panel .shelf-hundred{fill:var(--fg2);font-size:10px}
+.metric-axis .tick line{stroke:var(--line);stroke-dasharray:2 4}
+.genre-baseline{stroke:var(--fg2);stroke-width:1.5;stroke-dasharray:5 4}
+.panel .bubble-value{font-family:var(--mono);font-size:13px;font-weight:600}
+.panel .axis,.panel .baseline-key{fill:var(--fg2);font-size:11px}
+.shelf-track{stroke:var(--line);stroke-width:3;stroke-linecap:round}
+.shelf-baseline{stroke:var(--fg2);stroke-width:1.5}
+.shelf-dot{fill:var(--hit);stroke:var(--panel);stroke-width:1.5}
+.shelf[aria-pressed="true"] .shelf-dot{fill:var(--sel)}
+.shelf:focus-visible .bg{stroke:var(--sel);stroke-width:2}
 .traits{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 14px}
 .trait{border:1px solid var(--line);border-radius:5px;padding:8px 10px}
 .trait .n{font-family:var(--mono);font-size:22px;font-weight:500}

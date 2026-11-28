@@ -25,6 +25,7 @@
   const px = g => Math.min(g.price, PMAX);
   const yPos = g => y(g.bandIdx) + y.bandwidth() * (0.5 + g.jit * 0.9);
   const short = name => name.replace('Massively Multiplayer', 'MMO');
+  const shareLabel = value => value === null ? 'No data' : pct(value);
   const setGenre = i => { $exploreState = { ...$exploreState, genre: i }; };
   const setShow = v => { $exploreState = { ...$exploreState, show: v }; };
 
@@ -126,10 +127,14 @@
     const thr = $threshold;
     const set = sel ?? d.G.filter(g => visible(g, thr)), all = d.G;
     const hits = set.filter(g => g.lo >= thr).length;
-    const okShare = set.length ? hits / set.length : 0;
-    const genres = d.GEN.map((name, i) => ({ i, name: short(name), s: set.length ? d3.mean(set, g => (g.mask >> i) & 1) : 0, b: d3.mean(all, g => (g.mask >> i) & 1), n: set.length }));
+    const okShare = set.length ? hits / set.length : null;
+    const genres = d.GEN.map((name, i) => ({ i, name: short(name), s: set.length ? d3.mean(set, g => (g.mask >> i) & 1) : null, b: all.length ? d3.mean(all, g => (g.mask >> i) & 1) : null, n: set.length }));
     const tset = genre === null ? set : set.filter(g => (g.mask >> genre) & 1);
-    const traits = TRAITS.map((t, i) => { const rel = t.rev ? tset.filter(g => g.pos >= 0) : tset; return { i, k: t.k, s: traitShare(tset, t), b: traitShare(all, t), n: rel.length }; });
+    const traits = TRAITS.map((t, i) => {
+      const rel = t.rev ? tset.filter(g => g.pos >= 0) : tset;
+      const base = t.rev ? all.filter(g => g.pos >= 0) : all;
+      return { i, k: t.k, s: rel.length ? traitShare(tset, t) : null, b: base.length ? traitShare(all, t) : null, n: rel.length };
+    });
     const top = sel ? [...set].sort((a, b) => b.lo - a.lo || b.rev - a.rev).slice(0, 12) : [];
     return { set, hits, okShare, genres, traits, tn: tset.length, top, aboveLine: !!sel && set.length > 0 && hits === set.length && show === 'all' };
   });
@@ -149,15 +154,15 @@
     const toggle = q => setGenre(gsel === q.i ? null : q.i);
     const all2 = ent.merge(join).attr('transform', q => `translate(0,${gy(q.i)})`)
       .attr('aria-pressed', q => String(gsel === q.i))
-      .attr('aria-label', q => `${q.name}: ${pct(q.s)} of the ${fmt(q.n)} selected games, ${pct(q.b)} of all games`)
+      .attr('aria-label', q => `${q.name}: ${shareLabel(q.s)} (${fmt(q.n)} selected games), all games ${shareLabel(q.b)}`)
       .on('click', (e, q) => toggle(q))
       .on('keydown', (e, q) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(q); } })
-      .on('mousemove', (e, q) => showTip(e, `${q.name}\nselection ${pct(q.s)} of ${fmt(q.n)}${star(q.n)} · all games ${pct(q.b)}`)).on('mouseleave', hideTip);
+      .on('mousemove', (e, q) => showTip(e, `${q.name}\nselection ${shareLabel(q.s)} of ${fmt(q.n)}${star(q.n)} · all games ${shareLabel(q.b)}`)).on('mouseleave', hideTip);
     all2.select('rect.hit').attr('y', -3).attr('height', gy.bandwidth() + 6).attr('stroke', q => (gsel === q.i ? 'var(--sel)' : 'none')).attr('fill', q => (gsel === q.i ? 'var(--sel-soft)' : 'transparent'));
     all2.select('text').text(q => q.name).attr('y', gy.bandwidth() / 2).attr('font-weight', q => (gsel === q.i ? 600 : 400));
-    all2.select('rect.v').attr('y', 0).attr('height', gy.bandwidth()).attr('width', q => Math.max(0, gx(q.s) - gx(0))).attr('fill', q => (gsel === q.i ? 'var(--sel)' : 'var(--hit)'));
-    all2.select('line.b').attr('x1', q => gx(q.b)).attr('x2', q => gx(q.b)).attr('y1', -2).attr('y2', gy.bandwidth() + 2);
-    all2.select('text.n').attr('x', q => gx(q.s) + 5).attr('y', gy.bandwidth() / 2).text(q => pct(q.s) + star(q.n)).attr('fill', 'var(--fg2)');
+    all2.select('rect.v').attr('y', 0).attr('height', gy.bandwidth()).attr('width', q => q.s === null ? 0 : Math.max(0, gx(q.s) - gx(0))).attr('fill', q => (gsel === q.i ? 'var(--sel)' : 'var(--hit)'));
+    all2.select('line.b').attr('x1', q => gx(q.b ?? 0)).attr('x2', q => gx(q.b ?? 0)).attr('display', q => q.b === null ? 'none' : null).attr('y1', -2).attr('y2', gy.bandwidth() + 2);
+    all2.select('text.n').attr('x', q => gx(q.s ?? 0) + 5).attr('y', gy.bandwidth() / 2).text(q => shareLabel(q.s) + star(q.n)).attr('fill', 'var(--fg2)');
 
     const ty = d3.scaleBand().domain(p.traits.map(q => q.i)).range([6, 134]).paddingInner(0.3); const tx = d3.scaleLinear().domain([0, 1]).range([160, 400]);
     const ts = d3.select(traitSvg); const tsel = ts.selectAll('g.tbar').data(p.traits, q => q.i);
@@ -167,12 +172,12 @@
     tent.append('line').attr('stroke', 'var(--base)').attr('stroke-width', 2);
     tent.append('text').attr('class', 'n mono').attr('dy', '.32em').attr('fill', 'var(--fg2)');
     const tall = tent.merge(tsel).attr('transform', q => `translate(0,${ty(q.i)})`)
-      .attr('aria-label', q => `${q.k}: ${pct(q.s)} of ${fmt(q.n)} games, ${pct(q.b)} of all games`)
-      .on('mousemove', (e, q) => showTip(e, `${q.k}\nselection ${pct(q.s)} of ${fmt(q.n)}${star(q.n)} · all games ${pct(q.b)}`)).on('mouseleave', hideTip);
+      .attr('aria-label', q => `${q.k}: ${shareLabel(q.s)} (${fmt(q.n)} eligible games), all games ${shareLabel(q.b)}`)
+      .on('mousemove', (e, q) => showTip(e, `${q.k}\nselection ${shareLabel(q.s)} of ${fmt(q.n)}${star(q.n)} · all games ${shareLabel(q.b)}`)).on('mouseleave', hideTip);
     tall.select('text').text(q => q.k).attr('y', ty.bandwidth() / 2);
-    tall.select('rect').attr('y', 0).attr('height', ty.bandwidth()).attr('width', q => Math.max(0, tx(q.s) - tx(0)));
-    tall.select('line').attr('x1', q => tx(q.b)).attr('x2', q => tx(q.b)).attr('y1', -2).attr('y2', ty.bandwidth() + 2);
-    tall.select('text.n').attr('x', q => tx(q.s) + 5).attr('y', ty.bandwidth() / 2).text(q => pct(q.s) + star(q.n));
+    tall.select('rect').attr('y', 0).attr('height', ty.bandwidth()).attr('width', q => q.s === null ? 0 : Math.max(0, tx(q.s) - tx(0)));
+    tall.select('line').attr('x1', q => tx(q.b ?? 0)).attr('x2', q => tx(q.b ?? 0)).attr('display', q => q.b === null ? 'none' : null).attr('y1', -2).attr('y2', ty.bandwidth() + 2);
+    tall.select('text.n').attr('x', q => tx(q.s ?? 0) + 5).attr('y', ty.bandwidth() / 2).text(q => shareLabel(q.s) + star(q.n));
   });
 </script>
 
@@ -182,7 +187,7 @@
   <button id="bx-clear" onclick={clear}>Clear selection</button>
   <div class="status" aria-live="polite">
     {#if panel}
-      {#if sel}selected <b>{fmt(panel.set.length)}</b> games · {fmt(panel.hits)} successful ({pct(panel.okShare)}){:else}no brush: showing {fmt(panel.set.length)} games{/if}
+      {#if sel}selected <b>{fmt(panel.set.length)}</b> games · {fmt(panel.hits)} successful ({shareLabel(panel.okShare)}){:else}no brush: showing {fmt(panel.set.length)} games{/if}
     {/if}
   </div>
   <CopyLink />
@@ -224,13 +229,19 @@
     <div class="panel">
       <h3>Genre mix of the selection {#if panel}· n = {fmt(panel.set.length)}{/if}</h3>
       <p class="q">Share of the {#if panel}<em>{fmt(panel.set.length)}</em>{/if} selected games in each genre. The black tick is the same share across all {#if panel}{fmt($dataset.G.length)}{/if} games. <em>Click a bar to highlight the genre.</em></p>
+      {#if panel && !panel.set.length}<p class="note" role="status">No data: no games match this selection. The reference ticks still show the all-games baseline.</p>{/if}
       <svg bind:this={genreSvg} id="bx-genres" viewBox="0 0 420 262" role="group" aria-label="Genre mix of the selection"></svg>
     </div>
     <div class="panel">
       <h3>Traits of the selection {#if panel}· n = {fmt(panel.tn)}{/if}</h3>
       <p class="q" id="bx-tq">Share of the {#if panel}<em>{fmt(panel.tn)}</em>{/if} <em>{genre === null ? 'selected games' : 'selected ' + short(GEN[genre]) + ' games'}</em> meeting each condition, with the all-games tick for comparison.</p>
+      {#if panel && !panel.tn}
+        <p class="note" role="status">No data: no games match this selection{genre === null ? '' : ' and highlighted genre'}. Try clearing the selection or choosing another genre.</p>
+      {:else if panel && panel.traits[0].n === 0}
+        <p class="note" role="status">No data for review share: none of these games has at least 50 reviews. Other traits use all matching games.</p>
+      {/if}
       <svg bind:this={traitSvg} id="bx-traits" viewBox="0 0 420 140" role="group" aria-label="Traits of the selection"></svg>
-      <p class="note">Games can carry several genres, so genre shares overlap. Review share only counts games with ≥50 reviews. * = share from fewer than {SMALL} games. These are shares, not rates with intervals.</p>
+      <p class="note">Games can carry several genres, so genre shares overlap. Review share only counts games with ≥50 reviews. No data means there are no eligible games; 0% means eligible games exist but none meets the condition. * = share from fewer than {SMALL} games. These are shares, not rates with intervals.</p>
     </div>
   </div>
 </div>

@@ -24,46 +24,61 @@
   function pickBand(i) { $peerBand = band === i ? null : i; }
   const key = (fn, d) => e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(d); } };
   const short = name => name.replace('Massively Multiplayer', 'MMO');
+  // Keep small non-zero rates visible without rounding them to a false zero.
+  const precisePct = value => value > 0 && value < 0.001 ? '<0.1%' : d3.format('.1%')(value);
 
-  // 1 · Genre bubbles. Area encodes the chosen metric (reach rate by default); n is printed on the face
-  // because the test session showed that size was read as genre size.
+  // 1 · Bubble height and area encode the same metric. A common axis makes close values
+  // comparable; its domain is anchored at the lowest offered threshold so it stays fixed.
   $effect(() => {
     const d = $dataset; if (!d || !bubbleSvg) return;
     const thr = $threshold, m = metric, sel = genre;
-    const rows = d.GEN.map((name, i) => { const s = d.G.filter(g => (g.mask >> i) & 1); return { i, name, n: s.length, mean: d3.mean(s, g => g.mid), share: d3.mean(s, g => (g.lo >= thr ? 1 : 0)) }; });
+    const rows = d.GEN.map((name, i) => { const s = d.G.filter(g => (g.mask >> i) & 1); return { i, name, n: s.length, hits: s.filter(g => g.lo >= thr).length, mean: d3.mean(s, g => g.mid), share: d3.mean(s, g => (g.lo >= thr ? 1 : 0)), initialShare: d3.mean(s, g => g.lo >= 100000 ? 1 : 0) }; });
     const v = r => r[m];
-    const r = d3.scaleSqrt().domain([0, d3.max(rows, v)]).range([0, 52]);
-    const x = d3.scalePoint().domain(rows.map(q => q.i)).range([60, 1000]);
+    const max = m === 'share' ? Math.max(0.05, Math.ceil(d3.max(rows, q => q.initialShare) / 0.05) * 0.05) : d3.max(rows, v);
+    const y = d3.scaleLinear().domain([0, max]).nice(5).range([284, 64]);
+    const r = d3.scaleSqrt().domain(y.domain()).range([0, 30]);
+    const x = d3.scalePoint().domain(rows.map(q => q.i)).range([112, 1006]);
+    const label = value => m === 'share' ? precisePct(value) : d3.format('.3~s')(value);
+    const baseline = m === 'share' ? d3.mean(d.G, g => g.lo >= thr ? 1 : 0) : d3.mean(d.G, g => g.mid);
     const svg = d3.select(bubbleSvg);
+    svg.selectAll('g.metric-axis').data([0]).join('g').attr('class', 'metric-axis')
+      .attr('transform', 'translate(64,0)')
+      .call(d3.axisLeft(y).ticks(5).tickSize(-974).tickFormat(value => m === 'share' ? d3.format('.0%')(value) : d3.format('.2~s')(value)))
+      .call(g => g.select('.domain').remove());
+    svg.selectAll('line.genre-baseline').data([baseline]).join('line').attr('class', 'genre-baseline')
+      .attr('x1', 64).attr('x2', 1038).attr('y1', y(baseline)).attr('y2', y(baseline));
     const join = svg.selectAll('g.bubble').data(rows, q => q.i);
     const ent = join.enter().append('g').attr('class', 'bubble').attr('tabindex', 0).attr('role', 'button');
-    ent.append('circle').attr('cy', 78).attr('fill', 'var(--hit-soft)').attr('stroke', 'var(--hit)').attr('stroke-width', 1.5);
-    ent.append('text').attr('class', 'mono').attr('text-anchor', 'middle').attr('y', 78).attr('font-size', 12);
-    ent.append('text').attr('class', 'mono nn').attr('text-anchor', 'middle').attr('y', 93).attr('font-size', 10).attr('fill', 'var(--fg2)');
-    ent.append('text').attr('class', 'lab').attr('text-anchor', 'middle').attr('y', 165).attr('font-size', 12);
-    ent.append('line').attr('y1', 130).attr('y2', 150).attr('stroke', 'var(--line)');
+    ent.append('rect').attr('class', 'bubble-target').attr('x', -45).attr('y', 26).attr('width', 90).attr('height', 320).attr('rx', 6).attr('fill', 'transparent');
+    ent.append('line').attr('class', 'stem').attr('y1', y(0)).attr('stroke', 'var(--line)');
+    ent.append('circle').attr('stroke-width', 1.5);
+    ent.append('text').attr('class', 'bubble-value mono').attr('text-anchor', 'middle');
+    ent.append('text').attr('class', 'mono nn').attr('text-anchor', 'middle').attr('y', 334);
+    ent.append('text').attr('class', 'lab').attr('text-anchor', 'middle').attr('y', 314);
     const all = ent.merge(join).attr('transform', q => `translate(${x(q.i)},0)`)
       .attr('aria-pressed', q => String(sel === q.i))
-      .attr('aria-label', q => `${q.name}: ${fmt(q.n)} games, ${pct(q.share)} reach the threshold${m === 'mean' ? `, typical owner estimate ${d3.format('.3~s')(q.mean)}` : ''}`)
+      .attr('aria-label', q => `${q.name}: ${fmt(q.hits)} of ${fmt(q.n)} games, ${precisePct(q.share)} reach the threshold${m === 'mean' ? `, mean owner-band midpoint ${label(q.mean)}` : ''}`)
       .on('click', (e, q) => pickGenre(q.i))
       .on('keydown', (e, q) => key(pickGenre, q.i)(e))
-      .on('mousemove', (e, q) => showTip(e, `${q.name}\nn = ${fmt(q.n)} games\nreach rate ${pct(q.share)}\ntypical owner estimate ${d3.format('.3~s')(q.mean)}`))
-      .on('mouseleave', hideTip);
-    all.select('circle').attr('r', q => Math.max(6, r(v(q))))
-      .attr('fill', q => (sel === q.i ? 'var(--sel-soft)' : 'var(--hit-soft)'))
+      .on('mousemove', (e, q) => showTip(e, `${q.name}\n${fmt(q.hits)} of ${fmt(q.n)} games\nreach rate ${precisePct(q.share)}\nmean owner-band midpoint ${d3.format('.3~s')(q.mean)}`))
+      .on('mouseleave', hideTip).on('blur', hideTip);
+    all.select('circle').attr('cy', q => y(v(q))).attr('r', q => v(q) ? r(v(q)) : 3)
+      .attr('fill', q => !v(q) ? 'var(--panel)' : (sel === q.i ? 'var(--sel-soft)' : 'var(--hit-soft)'))
       .attr('stroke', q => (sel === q.i ? 'var(--sel)' : 'var(--hit)'))
       .attr('stroke-width', q => (sel === q.i ? 3 : 1.5))
-      .attr('opacity', q => (sel === null || sel === q.i ? 1 : 0.45));
-    all.select('text.mono:not(.nn)').text(q => (m === 'mean' ? d3.format('.3~s')(q.mean) : pct(q.share)));
+      .attr('opacity', q => (sel === null || sel === q.i ? 1 : 0.55));
+    all.select('text.bubble-value').attr('y', q => y(v(q)) - Math.max(3, r(v(q))) - 9).text(q => label(v(q)))
+      .attr('fill', q => sel === q.i ? 'var(--sel)' : 'var(--fg)');
     all.select('text.nn').text(q => `n = ${fmt(q.n)}`);
     all.select('text.lab').text(q => short(q.name)).attr('font-weight', q => (sel === q.i ? 600 : 400)).attr('fill', q => (sel === q.i ? 'var(--sel)' : 'var(--fg)'));
-    all.select('line').attr('y1', q => 78 + Math.max(6, r(v(q))));
-    const cap = (m === 'mean' ? 'Circle area = typical owner estimate (mean of band midpoints).' : 'Circle area = reach rate, the share of the genre meeting the success threshold.') + ' Size does not encode the number of games; n is printed under each figure.';
-    svg.selectAll('text.axis').data([0]).join('text').attr('class', 'axis').attr('x', 0).attr('y', 14).attr('font-size', 11).attr('fill', 'var(--muted)').text(cap);
+    all.select('line.stem').attr('y2', q => y(v(q)));
+    const cap = m === 'mean' ? 'Height + area = mean owner-band midpoint' : 'Height + area = reach rate';
+    svg.selectAll('text.axis').data([0]).join('text').attr('class', 'axis').attr('x', 64).attr('y', 16).text(cap);
+    svg.selectAll('text.baseline-key').data([0]).join('text').attr('class', 'baseline-key').attr('x', 1038).attr('y', 16).attr('text-anchor', 'end').text(`Dashed line: all games · ${label(baseline)}`);
   });
 
-  // 2 · Price shelves (20-cell stamp from the JL3 hand sketch: 4 wide, 5 tall). Any non-zero rate keeps
-  // at least one cell; the printed percentage carries the fine comparison.
+  // 2 · Preserve the 20-cell shelf sketch, using a fractional last cell rather than
+  // rounding up small rates. A common 0–100% ruler supports precise comparisons.
   const shelfRows = $derived.by(() => {
     const d = $dataset; if (!d) return [];
     const thr = $threshold, gsel = genre;
@@ -82,29 +97,46 @@
     const x = d3.scaleBand().domain(rows.map(q => q.i)).range([20, 1050]).paddingInner(0.18);
     const join = svg.selectAll('g.shelf').data(rows, q => q.i);
     const ent = join.enter().append('g').attr('class', 'shelf').attr('tabindex', 0).attr('role', 'button');
-    ent.append('rect').attr('class', 'bg').attr('x', -6).attr('y', 20).attr('rx', 5).attr('height', 225).attr('fill', 'transparent');
+    ent.append('rect').attr('class', 'bg').attr('x', -6).attr('y', 20).attr('rx', 5).attr('height', 290).attr('fill', 'transparent');
     ent.append('text').attr('class', 'k').attr('y', 40).attr('font-size', 14).attr('font-weight', 600);
     ent.append('text').attr('class', 'pc mono').attr('y', 62).attr('font-size', 13);
-    ent.append('text').attr('class', 'n mono').attr('y', 236).attr('font-size', 11).attr('fill', 'var(--muted)');
+    ent.append('text').attr('class', 'n mono').attr('y', 242).attr('font-size', 11).attr('fill', 'var(--muted)');
     ent.append('g').attr('class', 'cells').attr('transform', 'translate(0,74)');
+    ent.append('line').attr('class', 'shelf-track').attr('y1', 269).attr('y2', 269);
+    ent.append('line').attr('class', 'shelf-baseline').attr('y1', 262).attr('y2', 276);
+    ent.append('circle').attr('class', 'shelf-dot').attr('cy', 269).attr('r', 4);
+    ent.append('text').attr('class', 'shelf-zero').attr('y', 295).text('0%');
+    ent.append('text').attr('class', 'shelf-hundred').attr('y', 295).attr('text-anchor', 'end').text('100%');
     const all = ent.merge(join).attr('transform', q => `translate(${x(q.i)},0)`)
       .attr('aria-pressed', q => String(sel === q.i))
-      .attr('aria-label', q => `${q.k}: ${fmt(q.h)} of ${fmt(q.n)} games meet the threshold, ${pct(q.share)}${q.n && q.n < SMALL ? ', small group' : ''}`)
+      .attr('aria-label', q => `${q.k}: ${fmt(q.h)} of ${fmt(q.n)} games meet the threshold, ${q.n ? precisePct(q.share) : 'no data'}${q.n && q.n < SMALL ? ', small group' : ''}`)
       .on('click', (e, q) => pickBand(q.i))
       .on('keydown', (e, q) => key(pickBand, q.i)(e))
-      .on('mousemove', (e, q) => showTip(e, `${q.k}\n${fmt(q.h)} of ${fmt(q.n)} games meet the threshold\n${pct(q.share)}${q.n && q.n < SMALL ? ' *' : ''}`))
-      .on('mouseleave', hideTip);
+      .on('mousemove', (e, q) => showTip(e, `${q.k}\n${fmt(q.h)} of ${fmt(q.n)} games meet the threshold\n${q.n ? precisePct(q.share) : 'No data'}${q.n && q.n < SMALL ? ' *' : ''}`))
+      .on('mouseleave', hideTip).on('blur', hideTip);
     all.select('rect.bg').attr('width', x.bandwidth() + 12).attr('fill', q => (sel === q.i ? 'var(--sel-soft)' : 'transparent')).attr('stroke', q => (sel === q.i ? 'var(--sel)' : 'none'));
     all.select('text.k').text(q => q.k).attr('fill', q => (sel === q.i ? 'var(--sel)' : 'var(--fg)'));
-    all.select('text.pc').text(q => (q.n ? pct(q.share) + ' successful' + (q.n < SMALL ? ' *' : '') : 'no games'));
-    all.select('text.n').text(q => `n = ${fmt(q.n)}`);
+    all.select('text.pc').text(q => (q.n ? precisePct(q.share) + ' successful' + (q.n < SMALL ? ' *' : '') : 'No data'));
+    all.select('text.n').text(q => `${fmt(q.h)} / ${fmt(q.n)} games`);
+    const ruler = d3.scaleLinear().domain([0, 1]).range([0, x.bandwidth()]);
+    const total = d3.sum(rows, q => q.n);
+    const baseline = total ? d3.sum(rows, q => q.h) / total : 0;
+    all.select('line.shelf-track').attr('x1', 0).attr('x2', ruler(1));
+    all.select('line.shelf-baseline').attr('x1', ruler(baseline)).attr('x2', ruler(baseline));
+    all.select('circle.shelf-dot').attr('cx', q => ruler(q.share)).attr('display', q => q.n ? null : 'none');
+    all.select('text.shelf-hundred').attr('x', ruler(1));
     const cw = (x.bandwidth() - 3 * 4) / 4, ch = 26;
     all.select('g.cells').each(function (q) {
-      const filled = q.share > 0 ? Math.max(1, Math.round(q.share * 20)) : 0;
-      const cells = d3.range(20).map(i => ({ i, on: i < filled, row: 4 - Math.floor(i / 4), col: i % 4 }));
-      d3.select(this).selectAll('rect.cell').data(cells).join('rect').attr('class', 'cell').attr('rx', 3)
-        .attr('x', c => c.col * (cw + 4)).attr('y', c => c.row * (ch + 4)).attr('width', cw).attr('height', ch)
-        .attr('fill', c => (c.on ? 'var(--hit)' : 'var(--miss)'));
+      const cells = d3.range(20).map(i => ({ i, fraction: Math.max(0, Math.min(1, q.share * 20 - i)), row: 4 - Math.floor(i / 4), col: i % 4 }));
+      const groups = d3.select(this).selectAll('g.cell').data(cells).join(enter => {
+        const g = enter.append('g').attr('class', 'cell');
+        g.append('rect').attr('class', 'cell-empty').attr('rx', 2);
+        g.append('rect').attr('class', 'cell-fill');
+        return g;
+      }).attr('transform', c => `translate(${c.col * (cw + 4)},${c.row * (ch + 4)})`);
+      groups.select('rect.cell-empty').attr('width', cw).attr('height', ch).attr('fill', 'var(--miss)');
+      groups.select('rect.cell-fill').attr('y', c => ch * (1 - c.fraction)).attr('width', cw).attr('height', c => ch * c.fraction)
+        .attr('fill', sel === q.i ? 'var(--sel)' : 'var(--hit)');
     });
     all.attr('opacity', q => (sel === null || sel === q.i ? 1 : 0.5));
   });
@@ -128,8 +160,8 @@
 
 <div class="bar">
   <ThresholdSelect />
-  <label>Genre bubble size
-    <select id="dd-metric" bind:value={metric}><option value="share">reach rate (share meeting the threshold)</option><option value="mean">typical owner estimate</option></select>
+  <label>Genre comparison
+    <select id="dd-metric" bind:value={metric}><option value="share">reach rate (share meeting the threshold)</option><option value="mean">mean owner-band midpoint</option></select>
   </label>
   <div class="crumb">
     <button onclick={() => { $peerGenre = null; $peerBand = null; }}>All genres</button>
@@ -144,17 +176,18 @@
 <div class="grid">
   <div class="panel">
     <h3>1 · Genre reach</h3>
-    <p class="q">Which genres reach the most owners? <em>Click a bubble to focus the views below on that genre.</em></p>
-    <div class="tool-scroll"><svg bind:this={bubbleSvg} id="dd-bubbles" viewBox="0 0 1060 190" role="group" aria-label="Genre bubbles"></svg></div>
+    <p class="q">{metric === 'share' ? 'How often do games in each genre reach the threshold?' : 'How do mean owner-band midpoints differ across genres?'} <em>Click a bubble or its genre label to compare the shelves below.</em></p>
+    <div class="tool-scroll"><svg bind:this={bubbleSvg} id="dd-bubbles" viewBox="0 0 1060 354" role="group" aria-label="Genre bubbles on a shared numeric axis"></svg></div>
+    <p class="note">Compare bubble centres against the shared axis; area repeats the same value, not the number of games. The dashed line is the all-games baseline. Sample sizes appear below each genre; multi-genre games appear in each genre they carry. {metric === 'share' ? 'The axis and area scale stay fixed when you move the owner threshold. A hollow dot marks a zero rate.' : 'Midpoints are an approximation of owner bands; this mean can be pulled up by a few large games.'}</p>
   </div>
   <div class="panel">
     <h3>2 · Price shelves</h3>
     <p class="q" id="dd-q2">Within <em>{genreLabel}</em>, how often does a game on each shelf reach the threshold? <em>Click a shelf to list its traits.</em></p>
-    <div class="tool-scroll"><svg bind:this={shelfSvg} id="dd-shelves" viewBox="0 0 1060 250" role="group" aria-label="Price shelves"></svg></div>
+    <div class="tool-scroll"><svg bind:this={shelfSvg} id="dd-shelves" viewBox="0 0 1060 320" role="group" aria-label="Price shelves with fractional cells and shared 0 to 100 percent rulers"></svg></div>
     {#if best}
-      <p class="note answer" aria-live="polite">Highest reach rate in <em>{genreLabel}</em> among shelves with at least {SMALL} games: <b>{best.k}</b> at {pct(best.share)} ({fmt(best.h)} of {fmt(best.n)}). A rate, not a recommendation: pricier shelves hold different teams and budgets.</p>
+      <p class="note answer" aria-live="polite">Highest reach rate in <em>{genreLabel}</em> among shelves with at least {SMALL} games: <b>{best.k}</b> at {precisePct(best.share)} ({fmt(best.h)} of {fmt(best.n)}). A rate, not a recommendation: pricier shelves hold different teams and budgets.</p>
     {/if}
-    <p class="note">Each stamp shows the rate in 5-point cells; any non-zero rate keeps one cell, so read the printed percentage for close comparisons. * = fewer than {SMALL} games on the shelf.</p>
+    <p class="note">One full cell = 5 percentage points; partial cells preserve the actual rate. Below each shelf, the dot shows that rate on the same 0–100% ruler; the vertical tick marks the rate for <em>{genreLabel}</em> across all prices. Counts show games reaching the threshold / all games on the shelf. * = fewer than {SMALL} games.</p>
   </div>
   <div class="panel">
     <h3>3 · Traits of the successful games</h3>
