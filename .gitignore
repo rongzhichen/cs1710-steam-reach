@@ -25,3 +25,6 @@ outputs/
 # Submission archives and Vite cache
 *.zip
 .vite/
+
+# Final-submission staging folder (built by the packaging step, not part of the code)
+submission/

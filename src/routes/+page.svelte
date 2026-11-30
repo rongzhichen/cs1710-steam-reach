@@ -1,4 +1,7 @@
 <script>
+  // The whole site is this one page. Part 1 is the story (storyboard panels 1–5); part 2 is the
+  // three linked tools (comparison tool, explorer, peer lab); a closing section restates the message.
+  // It loads the data, keeps the shared selection in sync with the URL, and drives the section nav.
   import { onMount } from 'svelte';
   import { base } from '$app/paths';
   import { loadData, fmt } from '$lib/data.js';

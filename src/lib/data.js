@@ -1,5 +1,5 @@
-// Shared constants, formatters and the data loader. Mirrors the old js/main.js exactly:
-// same compact-row column mapping, same owner bands, price bands, traits and jitter seed.
+// Shared constants, formatters and the data loader: the compact-row column mapping for
+// static/data/games.json (fields described in DATA.md), owner bands, price bands, traits and jitter seed.
 import * as d3 from 'd3';
 
 export const LOWS = [0, 20000, 50000, 100000, 200000, 500000, 1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8];
